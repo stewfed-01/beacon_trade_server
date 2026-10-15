@@ -1,0 +1,164 @@
+import express, { Request, Response, NextFunction } from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import mongoose from "mongoose";
+import { v2 as cloudinary } from "cloudinary";
+
+// Load environment variables
+dotenv.config();
+
+const app = express();
+
+// Environment configurations
+const PORT = Number(process.env.PORT) || 8000;
+const NODE_ENV = process.env.NODE_ENV || "development";
+const MONGODB_URI = process.env.MONGODB_URI || "";
+
+// Configure Cloudinary
+if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+  console.log("☁️  Cloudinary initialized successfully");
+} else {
+  console.warn("⚠️  Cloudinary credentials missing in .env");
+}
+
+// Global Middlewares
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL || [
+      "http://localhost:3000",
+      "http://localhost:5173",
+      "http://127.0.0.1:3000",
+      "http://127.0.0.1:5173",
+    ],
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
+
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
+
+// Request Logger (Development)
+if (NODE_ENV === "development") {
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
+    next();
+  });
+}
+
+// Root Route
+app.get("/", (_req: Request, res: Response) => {
+  res.status(200).json({
+    success: true,
+    message: "Beacon Trade API Server is running",
+    environment: NODE_ENV,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Health Check Route
+app.get("/health", (_req: Request, res: Response) => {
+  const dbStatus = ["Disconnected", "Connected", "Connecting", "Disconnecting"][
+    mongoose.connection.readyState
+  ] || "Unknown";
+
+  res.status(200).json({
+    status: "ok",
+    environment: NODE_ENV,
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: {
+      status: dbStatus,
+      readyState: mongoose.connection.readyState,
+      databaseName: mongoose.connection.name || "N/A",
+    },
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// API V1 Health Check alias
+app.get("/api/health", (_req: Request, res: Response) => {
+  res.redirect("/health");
+});
+
+// ==========================================
+// API Route Placeholders (Mount point for modules)
+// ==========================================
+// app.use("/api/auth", authRouter);
+// app.use("/api/products", productRouter);
+// app.use("/api/categories", categoryRouter);
+// app.use("/api/brands", brandRouter);
+// app.use("/api/quotes", quoteRouter);
+// app.use("/api/leads", leadRouter);
+// app.use("/api/repairs", repairRouter);
+// app.use("/api/settings", settingsRouter);
+
+// 404 Catch-All Handler
+app.use((req: Request, res: Response) => {
+  res.status(404).json({
+    success: false,
+    message: `Resource not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// Centralized Error Handler
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error("❌ Global Error Handler Caught:", err);
+  const status = Number(err.status || err.statusCode) || 500;
+  res.status(status).json({
+    success: false,
+    message: err.message || "Internal server error occurred",
+    ...(NODE_ENV === "development" ? { error: err.name, stack: err.stack } : {}),
+  });
+});
+
+// MongoDB Connection & Server Launch
+async function startServer() {
+  try {
+    if (!MONGODB_URI) {
+      throw new Error("MONGODB_URI is not defined in the environment variables.");
+    }
+
+    console.log("⏳ Connecting to MongoDB Atlas...");
+    const conn = await mongoose.connect(MONGODB_URI, {
+      serverSelectionTimeoutMS: 10000,
+    });
+
+    console.log(`✅ MongoDB Connected: ${conn.connection.host} (DB: ${conn.connection.name})`);
+
+    const server = app.listen(PORT, () => {
+      console.log(`🚀 Beacon Trade server running on http://localhost:${PORT} in ${NODE_ENV} mode`);
+    });
+
+    // Graceful Shutdown Handlers
+    const shutdown = async (signal: string) => {
+      console.log(`\n🛑 Received ${signal}. Gracefully shutting down...`);
+      server.close(async () => {
+        console.log("🔒 HTTP server closed.");
+        try {
+          await mongoose.connection.close(false);
+          console.log("🔒 MongoDB connection closed.");
+        } catch (e) {
+          console.error("Error closing MongoDB connection:", e);
+        }
+        process.exit(0);
+      });
+    };
+
+    process.on("SIGINT", () => shutdown("SIGINT"));
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+  } catch (error) {
+    console.error("❌ Failed to start server:", error);
+    process.exit(1);
+  }
+}
+
+startServer();
+
+export default app;
