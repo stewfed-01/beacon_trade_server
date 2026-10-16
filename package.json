@@ -6,7 +6,11 @@
   "scripts": {
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "seed": "tsx --env-file=.env src/seed/catalogue/index.ts",
+    "seed:dry": "tsx --env-file=.env src/seed/catalogue/index.ts --dry-run",
+    "seed:update": "tsx --env-file=.env src/seed/catalogue/index.ts --update",
+    "seed:reset": "tsx --env-file=.env src/seed/catalogue/index.ts --reset --yes"
   },
   "keywords": [],
   "author": "",

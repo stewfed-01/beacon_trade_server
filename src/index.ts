@@ -7,6 +7,9 @@ import { v2 as cloudinary } from "cloudinary";
 // Load environment variables
 dotenv.config();
 
+// Register all Mongoose models
+import "./models";
+
 const app = express();
 
 // Environment configurations
@@ -88,16 +91,23 @@ app.get("/api/health", (_req: Request, res: Response) => {
 });
 
 // ==========================================
-// API Route Placeholders (Mount point for modules)
+// API Routes
 // ==========================================
-// app.use("/api/auth", authRouter);
-// app.use("/api/products", productRouter);
-// app.use("/api/categories", categoryRouter);
-// app.use("/api/brands", brandRouter);
-// app.use("/api/quotes", quoteRouter);
-// app.use("/api/leads", leadRouter);
-// app.use("/api/repairs", repairRouter);
-// app.use("/api/settings", settingsRouter);
+import productRouter from "./routes/product.routes";
+import brandRouter from "./routes/brand.routes";
+import projectRouter from "./routes/project.routes";
+import leadRouter from "./routes/lead.routes";
+import adminRouter from "./routes/admin.routes";
+import applicationRouter from "./routes/application.routes";
+import quoteRouter from "./routes/quote.routes";
+
+app.use("/api/products", productRouter);
+app.use("/api/brands", brandRouter);
+app.use("/api/projects", projectRouter);
+app.use("/api/leads", leadRouter);
+app.use("/api/admin", adminRouter);
+app.use("/api/applications", applicationRouter);
+app.use("/api/quotes", quoteRouter);
 
 // 404 Catch-All Handler
 app.use((req: Request, res: Response) => {
