@@ -91,6 +91,7 @@ async function main() {
                 sizeBytes: uploadResult.bytes || item.image_size_bytes || undefined,
               },
             ],
+            imageUrl: uploadResult.secure_url,
           },
         }
       );
