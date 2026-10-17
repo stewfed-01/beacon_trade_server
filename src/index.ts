@@ -111,6 +111,7 @@ import adminRouter from "./routes/admin.routes";
 import applicationRouter from "./routes/application.routes";
 import quoteRouter from "./routes/quote.routes";
 import customerRouter from "./routes/customer.routes";
+import uploadRouter from "./routes/upload.routes";
 
 app.use("/api/products", productRouter);
 app.use("/api/brands", brandRouter);
@@ -120,6 +121,7 @@ app.use("/api/admin", adminRouter);
 app.use("/api/applications", applicationRouter);
 app.use("/api/quotes", quoteRouter);
 app.use("/api/customers", customerRouter);
+app.use("/api/upload", uploadRouter);
 
 // 404 Catch-All Handler
 app.use((req: Request, res: Response) => {
