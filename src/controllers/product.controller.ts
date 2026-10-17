@@ -179,8 +179,9 @@ export async function getProducts(req: Request, res: Response): Promise<void> {
     else if (sort === "featured") sortOption = { isFeatured: -1, featuredOrder: 1 };
 
     const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
-    const limitNum = parseInt(limit as string, 10) || 50;
-    const skip = (pageNum - 1) * limitNum;
+    const parsedLimit = parseInt(limit as string, 10);
+    const limitNum = isNaN(parsedLimit) ? 50 : Math.max(0, parsedLimit);
+    const skip = limitNum > 0 ? (pageNum - 1) * limitNum : 0;
 
     const [total, rawProducts, allCategories] = await Promise.all([
       Product.countDocuments(filter),
