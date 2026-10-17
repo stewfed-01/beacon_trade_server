@@ -30,6 +30,16 @@ if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && proce
   console.warn("⚠️  Cloudinary credentials missing in .env");
 }
 
+// Security Hardening: Disable Express fingerprinting and set defensive headers
+app.disable("x-powered-by");
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("X-XSS-Protection", "1; mode=block");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+
 // Global Middlewares
 app.use(
   cors({
@@ -100,6 +110,7 @@ import leadRouter from "./routes/lead.routes";
 import adminRouter from "./routes/admin.routes";
 import applicationRouter from "./routes/application.routes";
 import quoteRouter from "./routes/quote.routes";
+import customerRouter from "./routes/customer.routes";
 
 app.use("/api/products", productRouter);
 app.use("/api/brands", brandRouter);
@@ -108,6 +119,7 @@ app.use("/api/leads", leadRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/applications", applicationRouter);
 app.use("/api/quotes", quoteRouter);
+app.use("/api/customers", customerRouter);
 
 // 404 Catch-All Handler
 app.use((req: Request, res: Response) => {
@@ -133,6 +145,15 @@ async function startServer() {
   try {
     if (!MONGODB_URI) {
       throw new Error("MONGODB_URI is not defined in the environment variables.");
+    }
+
+    if (NODE_ENV === "production") {
+      if (!process.env.JWT_SECRET || process.env.JWT_SECRET === "wheretradebeacons") {
+        console.warn("⚠️  SECURITY WARNING: Using default or weak JWT_SECRET in production. Set a strong random secret in .env!");
+      }
+      if (!process.env.ADMIN_PASS || process.env.ADMIN_PASS === "admin") {
+        console.warn("⚠️  SECURITY WARNING: Using default ADMIN_PASS ('admin') in production. Change ADMIN_PASS immediately!");
+      }
     }
 
     console.log("⏳ Connecting to MongoDB Atlas...");

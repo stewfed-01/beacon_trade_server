@@ -5,7 +5,7 @@ import { Category } from "../models/Category";
 import { Brand } from "../models/Brand";
 import { SealantRule } from "../models/SealantRule";
 import { Application } from "../models/Application";
-import { slugify } from "../models/_shared/common";
+import { slugify, escapeRegex } from "../models/_shared/common";
 
 export interface ProductDTO {
   id: string;
@@ -156,10 +156,10 @@ export async function getProducts(req: Request, res: Response): Promise<void> {
     }
 
     // Search query on name, code, brandName, or keywords
-    const searchQuery = (search || q) as string;
-    if (searchQuery && searchQuery.trim()) {
+    const searchQuery = search || q;
+    if (searchQuery && typeof searchQuery === "string" && searchQuery.trim()) {
       const term = searchQuery.trim();
-      const regex = new RegExp(term, "i");
+      const regex = new RegExp(escapeRegex(term), "i");
       filter.$or = [
         { code: regex },
         { name: regex },

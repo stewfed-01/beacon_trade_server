@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { Project } from "../models/Project";
 import { Application } from "../models/Application";
-import { slugify } from "../models/_shared/common";
+import { slugify, escapeRegex } from "../models/_shared/common";
 import { toProductDTO } from "./product.controller";
 
 export interface ProjectCardDTO {
@@ -133,7 +133,7 @@ export async function getProjects(req: Request, res: Response): Promise<void> {
     }
 
     if (search && typeof search === "string" && search.trim()) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = new RegExp(escapeRegex(search.trim()), "i");
       filter.$or = [
         { title: regex },
         { scope: regex },
@@ -175,7 +175,7 @@ export async function getProjectBySlugOrId(req: Request, res: Response): Promise
       query = {
         $or: [
           { slug: identifier },
-          { title: new RegExp(`^${identifier}$`, "i") },
+          { title: new RegExp(`^${escapeRegex(identifier)}$`, "i") },
         ],
       };
     }

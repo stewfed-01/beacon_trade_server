@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { Brand } from "../models/Brand";
 import { Product } from "../models/Product";
-import { slugify } from "../models/_shared/common";
+import { slugify, escapeRegex } from "../models/_shared/common";
 import { toProductDTO } from "./product.controller";
 
 export interface BrandDTO {
@@ -118,8 +118,8 @@ export async function getBrandBySlugOrId(req: Request, res: Response): Promise<v
       query = {
         $or: [
           { slug: identifier },
-          { name: new RegExp(`^${identifier}$`, "i") },
-          { displayName: new RegExp(`^${identifier}$`, "i") },
+          { name: new RegExp(`^${escapeRegex(identifier)}$`, "i") },
+          { displayName: new RegExp(`^${escapeRegex(identifier)}$`, "i") },
           { aliases: identifier },
         ],
       };

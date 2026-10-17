@@ -17,6 +17,10 @@ export const normalizePhone = (v?: string): string | undefined => {
 export const PHONE_REGEX = /^[6-9]\d{9}$/;
 export const PHONE_MATCH: [RegExp, string] = [PHONE_REGEX, "Enter a valid 10-digit mobile number"];
 
+/** Escapes special regex characters to safely handle user search queries without ReDoS. */
+export const escapeRegex = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /* ---------- reusable sub-documents ---------- */
 
 /** An image stored in Cloudinary / S3 / UploadThing. */

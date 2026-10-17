@@ -1,8 +1,9 @@
 import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { Lead } from "../models/Lead";
+import { Customer, upsertCustomerByPhone } from "../models/Customer";
 import { LEAD_SOURCES, LEAD_STATUSES, LeadSource, LeadStatus } from "../models/_shared/enums";
-import { normalizePhone, PHONE_REGEX } from "../models/_shared/common";
+import { normalizePhone, PHONE_REGEX, escapeRegex } from "../models/_shared/common";
 
 /**
  * POST /api/leads
@@ -53,9 +54,29 @@ export async function createLead(req: Request, res: Response): Promise<void> {
       fullMessage = `[Division: ${subject.trim()}]\n${fullMessage}`.trim();
     }
 
+    // Atomically find-or-create customer by normalized phone to prevent any duplicates
+    let customerId: Types.ObjectId | undefined;
+    try {
+      const customer = await upsertCustomerByPhone({
+        name: name.trim(),
+        phone: cleanPhone,
+        email: email && typeof email === "string" ? email.trim().toLowerCase() : undefined,
+        company: company && typeof company === "string" ? company.trim() : undefined,
+        city: city && typeof city === "string" ? city.trim() : undefined,
+        firstSource: leadSource,
+        interactionType: "lead",
+      });
+      if (customer) {
+        customerId = customer._id;
+      }
+    } catch (customerErr) {
+      console.error("Non-blocking error syncing customer record for lead:", customerErr);
+    }
+
     const lead = new Lead({
       source: leadSource,
       status: "new",
+      customer: customerId,
       name: name.trim(),
       phone: cleanPhone,
       email: email && typeof email === "string" ? email.trim().toLowerCase() : undefined,
@@ -112,7 +133,7 @@ export async function getLeads(req: Request, res: Response): Promise<void> {
 
     if (search && typeof search === "string" && search.trim()) {
       const term = search.trim();
-      const regex = new RegExp(term, "i");
+      const regex = new RegExp(escapeRegex(term), "i");
       filter.$or = [
         { name: regex },
         { phone: regex },

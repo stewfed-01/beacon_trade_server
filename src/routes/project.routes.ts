@@ -7,15 +7,17 @@ import {
   deleteProject,
 } from "../controllers/project.controller";
 
+import { requireAdmin } from "../middlewares/auth.middleware";
+
 const router = Router();
 
-// Public routes
+// Public routes (for project portfolio & case study pages)
 router.get("/", getProjects);
 router.get("/:slugOrId", getProjectBySlugOrId);
 
-// Management routes
-router.post("/", createProject);
-router.put("/:id", updateProject);
-router.delete("/:id", deleteProject);
+// Management routes (Protected for admin dashboard)
+router.post("/", requireAdmin, createProject);
+router.put("/:id", requireAdmin, updateProject);
+router.delete("/:id", requireAdmin, deleteProject);
 
 export default router;

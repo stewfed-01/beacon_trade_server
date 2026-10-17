@@ -1,8 +1,9 @@
 import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { Quote, IQuoteItem } from "../models/Quote";
+import { Customer, upsertCustomerByPhone } from "../models/Customer";
 import { QUOTE_STATUSES, QuoteStatus, UNITS, Unit } from "../models/_shared/enums";
-import { normalizePhone, PHONE_REGEX } from "../models/_shared/common";
+import { normalizePhone, PHONE_REGEX, escapeRegex } from "../models/_shared/common";
 
 /**
  * POST /api/quotes
@@ -92,9 +93,29 @@ export async function createQuote(req: Request, res: Response): Promise<void> {
       finalNotes = `[Division: ${division}]\n${finalNotes}`.trim();
     }
 
+    // Atomically find-or-create customer by normalized phone to prevent any duplicates
+    let customerId: Types.ObjectId | undefined;
+    try {
+      const customer = await upsertCustomerByPhone({
+        name,
+        phone: cleanPhone,
+        company: company || undefined,
+        email: email || undefined,
+        city: city || undefined,
+        firstSource: "quote_form",
+        interactionType: "quote",
+      });
+      if (customer) {
+        customerId = customer._id;
+      }
+    } catch (customerErr) {
+      console.error("Non-blocking error syncing customer record:", customerErr);
+    }
+
     const quote = new Quote({
       channel: channel === "whatsapp" || channel === "manual" ? channel : "website_form",
       status: "received",
+      customer: customerId,
       contact: {
         name,
         company: company || undefined,
@@ -154,7 +175,7 @@ export async function getQuotes(req: Request, res: Response): Promise<void> {
 
     if (search && typeof search === "string" && search.trim()) {
       const term = search.trim();
-      const regex = new RegExp(term, "i");
+      const regex = new RegExp(escapeRegex(term), "i");
       query.$or = [
         { quoteNumber: regex },
         { "contact.name": regex },

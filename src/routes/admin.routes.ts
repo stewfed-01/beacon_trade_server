@@ -3,8 +3,10 @@ import {
   loginAdmin,
   verifyAdmin,
   getAdminStats,
-  requireAdmin,
+  getCounterStatus,
+  updateCounterStatus,
 } from "../controllers/admin.controller";
+import { requireAdmin } from "../middlewares/auth.middleware";
 
 const router = Router();
 
@@ -14,5 +16,7 @@ router.get("/verify", verifyAdmin);
 
 // Protected admin endpoints
 router.get("/stats", requireAdmin, getAdminStats);
+router.get("/counter", requireAdmin, getCounterStatus);
+router.post("/counter", requireAdmin, updateCounterStatus);
 
 export default router;

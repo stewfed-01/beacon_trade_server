@@ -10,18 +10,20 @@ import {
   updateStockStatus,
 } from "../controllers/product.controller";
 
+import { requireAdmin } from "../middlewares/auth.middleware";
+
 const router = Router();
 
-// Public read endpoints
+// Public read endpoints (for website visitors & catalog browsing)
 router.get("/page-data", getProductsPageData);
 router.get("/category/:categorySlug", getProductsByCategory);
 router.get("/", getProducts);
 router.get("/:identifier", getProductByIdentifier);
 
-// Write/management endpoints
-router.post("/", createProduct);
-router.put("/:id", updateProduct);
-router.delete("/:id", deleteProduct);
-router.patch("/:id/stock", updateStockStatus);
+// Write/management endpoints (Protected for admin dashboard)
+router.post("/", requireAdmin, createProduct);
+router.put("/:id", requireAdmin, updateProduct);
+router.delete("/:id", requireAdmin, deleteProduct);
+router.patch("/:id/stock", requireAdmin, updateStockStatus);
 
 export default router;
