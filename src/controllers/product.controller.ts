@@ -427,13 +427,102 @@ export async function getProductByIdentifier(req: Request, res: Response): Promi
   }
 }
 
+import { uploadBufferToCloudinary } from "../libs/cloudinary";
+
+/**
+ * Helper to process product multipart files (images and datasheet)
+ */
+async function processProductFiles(req: Request, data: Record<string, any>): Promise<void> {
+  const filesMap = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+
+  // Extract images
+  const imageFiles: Express.Multer.File[] = [];
+  if (filesMap?.["images"]) {
+    imageFiles.push(...filesMap["images"]);
+  }
+  if (filesMap?.["image"]) {
+    imageFiles.push(...filesMap["image"]);
+  }
+  if (req.file && (req.file.fieldname === "images" || req.file.fieldname === "image")) {
+    imageFiles.push(req.file);
+  }
+
+  // Extract datasheet
+  const datasheetFile =
+    filesMap?.["datasheet"]?.[0] ||
+    filesMap?.["file"]?.[0] ||
+    (req.file?.fieldname === "datasheet" || req.file?.fieldname === "file" ? req.file : undefined);
+
+  if (imageFiles.length > 0) {
+    const uploadPromises = imageFiles.map((file) =>
+      uploadBufferToCloudinary(file.buffer, file.originalname, file.mimetype, {
+        category: "products",
+      })
+    );
+    const uploaded = await Promise.all(uploadPromises);
+    const mediaAssets = uploaded.map((u) => u.mediaAsset);
+    if (Array.isArray(data.images)) {
+      data.images.push(...mediaAssets);
+    } else {
+      data.images = mediaAssets;
+    }
+  }
+
+  if (datasheetFile) {
+    const sheetResult = await uploadBufferToCloudinary(
+      datasheetFile.buffer,
+      datasheetFile.originalname,
+      datasheetFile.mimetype,
+      { category: "datasheets" }
+    );
+    data.datasheet = sheetResult.fileAsset;
+  }
+
+  // Parse JSON-encoded form fields when sent via FormData
+  const jsonFields = [
+    "surfaces",
+    "sizes",
+    "colours",
+    "specs",
+    "standards",
+    "applications",
+    "relatedProducts",
+    "images",
+    "datasheet",
+    "pricing",
+    "stock",
+    "seo",
+  ];
+
+  for (const field of jsonFields) {
+    if (typeof data[field] === "string") {
+      try {
+        data[field] = JSON.parse(data[field]);
+      } catch {
+        if (field === "surfaces" || field === "standards") {
+          data[field] = data[field].split(",").map((s: string) => s.trim()).filter(Boolean);
+        }
+      }
+    }
+  }
+
+  if (typeof data.datasheetRequiresPhone === "string") {
+    data.datasheetRequiresPhone = data.datasheetRequiresPhone === "true";
+  }
+  if (typeof data.sortOrder === "string") {
+    data.sortOrder = Number(data.sortOrder) || 0;
+  }
+}
+
 /**
  * POST /api/products
- * Create product
+ * Create product (supports JSON and multipart/form-data with images and datasheet)
  */
 export async function createProduct(req: Request, res: Response): Promise<void> {
   try {
-    const data = req.body;
+    const data = { ...req.body };
+    await processProductFiles(req, data);
+
     if (!data.name || !data.code || !data.category || !data.brand) {
       res.status(400).json({
         success: false,
@@ -472,7 +561,7 @@ export async function createProduct(req: Request, res: Response): Promise<void> 
 
 /**
  * PUT /api/products/:id
- * Update product
+ * Update product (supports JSON and multipart/form-data with images and datasheet)
  */
 export async function updateProduct(req: Request, res: Response): Promise<void> {
   try {
@@ -483,6 +572,8 @@ export async function updateProduct(req: Request, res: Response): Promise<void> 
     }
 
     const updateData = { ...req.body };
+    await processProductFiles(req, updateData);
+
     if (updateData.code) {
       updateData.code = updateData.code.trim().toUpperCase();
     }

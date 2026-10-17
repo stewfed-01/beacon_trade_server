@@ -157,13 +157,77 @@ export async function getBrandBySlugOrId(req: Request, res: Response): Promise<v
   }
 }
 
+import { uploadBufferToCloudinary } from "../libs/cloudinary";
+
+/**
+ * Helper to process brand multipart files (logo and certificate)
+ */
+async function processBrandFiles(req: Request, data: Record<string, any>): Promise<void> {
+  const filesMap = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+  const logoFile = filesMap?.["logo"]?.[0] || (req.file?.fieldname === "logo" ? req.file : undefined);
+  const certFile =
+    filesMap?.["certificate"]?.[0] ||
+    filesMap?.["file"]?.[0] ||
+    (req.file?.fieldname === "certificate" ? req.file : undefined);
+
+  if (logoFile) {
+    const logoResult = await uploadBufferToCloudinary(
+      logoFile.buffer,
+      logoFile.originalname,
+      logoFile.mimetype,
+      { category: "brands" }
+    );
+    data.logo = logoResult.mediaAsset;
+  }
+
+  if (certFile) {
+    const certResult = await uploadBufferToCloudinary(
+      certFile.buffer,
+      certFile.originalname,
+      certFile.mimetype,
+      { category: "certificates" }
+    );
+    if (!data.dealerProof || typeof data.dealerProof !== "object") {
+      data.dealerProof = {};
+    }
+    data.dealerProof.document = certResult.fileAsset;
+    if (!data.dealerProof.status || data.dealerProof.status === "none") {
+      data.dealerProof.status = "verified";
+    }
+  }
+
+  // Parse JSON-encoded form fields when sent via FormData
+  if (typeof data.aliases === "string") {
+    try {
+      data.aliases = JSON.parse(data.aliases);
+    } catch {
+      data.aliases = data.aliases.split(",").map((s: string) => s.trim()).filter(Boolean);
+    }
+  }
+  if (typeof data.dealerProof === "string") {
+    try {
+      data.dealerProof = JSON.parse(data.dealerProof);
+    } catch {
+      // Keep as-is or default
+    }
+  }
+  if (typeof data.showOnSite === "string") {
+    data.showOnSite = data.showOnSite === "true";
+  }
+  if (typeof data.sortOrder === "string") {
+    data.sortOrder = Number(data.sortOrder) || 0;
+  }
+}
+
 /**
  * POST /api/brands
- * Create brand
+ * Create brand (supports JSON and multipart/form-data with logo and certificate files)
  */
 export async function createBrand(req: Request, res: Response): Promise<void> {
   try {
-    const data = req.body;
+    const data = { ...req.body };
+    await processBrandFiles(req, data);
+
     if (!data.name) {
       res.status(400).json({ success: false, message: "Brand name is required." });
       return;
@@ -196,7 +260,7 @@ export async function createBrand(req: Request, res: Response): Promise<void> {
 
 /**
  * PUT /api/brands/:id
- * Update brand
+ * Update brand (supports JSON and multipart/form-data with logo and certificate files)
  */
 export async function updateBrand(req: Request, res: Response): Promise<void> {
   try {
@@ -207,6 +271,8 @@ export async function updateBrand(req: Request, res: Response): Promise<void> {
     }
 
     const updateData = { ...req.body };
+    await processBrandFiles(req, updateData);
+
     if (updateData.name) {
       updateData.name = updateData.name.trim();
     }

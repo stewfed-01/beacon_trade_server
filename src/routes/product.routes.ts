@@ -11,6 +11,7 @@ import {
 } from "../controllers/product.controller";
 
 import { requireAdmin } from "../middlewares/auth.middleware";
+import { uploadProductAssets } from "../middlewares/upload.middleware";
 
 const router = Router();
 
@@ -21,8 +22,8 @@ router.get("/", getProducts);
 router.get("/:identifier", getProductByIdentifier);
 
 // Write/management endpoints (Protected for admin dashboard)
-router.post("/", requireAdmin, createProduct);
-router.put("/:id", requireAdmin, updateProduct);
+router.post("/", requireAdmin, uploadProductAssets, createProduct);
+router.put("/:id", requireAdmin, uploadProductAssets, updateProduct);
 router.delete("/:id", requireAdmin, deleteProduct);
 router.patch("/:id/stock", requireAdmin, updateStockStatus);
 

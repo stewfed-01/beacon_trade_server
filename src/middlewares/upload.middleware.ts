@@ -155,3 +155,13 @@ export const uploadBrandAssets = handleMulterError(
     { name: "file", maxCount: 1 },
   ])
 );
+
+/** Accepts product uploads: multiple product images and technical datasheet PDF */
+export const uploadProductAssets = handleMulterError(
+  multerUniversal.fields([
+    { name: "images", maxCount: 10 },
+    { name: "image", maxCount: 1 },
+    { name: "datasheet", maxCount: 1 },
+    { name: "file", maxCount: 1 },
+  ])
+);

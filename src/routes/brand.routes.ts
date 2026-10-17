@@ -8,6 +8,7 @@ import {
 } from "../controllers/brand.controller";
 
 import { requireAdmin } from "../middlewares/auth.middleware";
+import { uploadBrandAssets } from "../middlewares/upload.middleware";
 
 const router = Router();
 
@@ -16,8 +17,8 @@ router.get("/", getBrands);
 router.get("/:slugOrId", getBrandBySlugOrId);
 
 // Write/management endpoints (Protected for admin dashboard)
-router.post("/", requireAdmin, createBrand);
-router.put("/:id", requireAdmin, updateBrand);
+router.post("/", requireAdmin, uploadBrandAssets, createBrand);
+router.put("/:id", requireAdmin, uploadBrandAssets, updateBrand);
 router.delete("/:id", requireAdmin, deleteBrand);
 
 export default router;
