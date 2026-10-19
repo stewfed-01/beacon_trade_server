@@ -5,6 +5,7 @@ import { Brand } from "../models/Brand";
 import { Project } from "../models/Project";
 import { Lead } from "../models/Lead";
 import { Customer } from "../models/Customer";
+import { Application } from "../models/Application";
 import { Counter, getSequence, setSequence } from "../models/Counter";
 
 import crypto from "crypto";
@@ -102,11 +103,12 @@ export { requireAdmin } from "../middlewares/auth.middleware";
  */
 export async function getAdminStats(req: Request, res: Response): Promise<void> {
   try {
-    const [totalProducts, totalBrands, totalProjects, totalLeads, newLeads, recentLeads, totalCustomers] =
+    const [totalProducts, totalBrands, totalProjects, totalApplications, totalLeads, newLeads, recentLeads, totalCustomers] =
       await Promise.all([
         Product.countDocuments(),
         Brand.countDocuments(),
         Project.countDocuments(),
+        Application.countDocuments(),
         Lead.countDocuments(),
         Lead.countDocuments({ status: "new" }),
         Lead.find().sort({ createdAt: -1 }).limit(5).lean(),
@@ -119,6 +121,7 @@ export async function getAdminStats(req: Request, res: Response): Promise<void> 
         totalProducts,
         totalBrands,
         totalProjects,
+        totalApplications,
         totalLeads,
         newLeads,
         recentLeads,

@@ -21,6 +21,7 @@ export type CloudinaryAssetCategory =
   | "products"
   | "datasheets"
   | "projects"
+  | "applications"
   | "general";
 
 /** Standard folder mapping under 'beacon-trade' */
@@ -30,6 +31,7 @@ export const FOLDER_MAP: Record<CloudinaryAssetCategory, string> = {
   products: "beacon-trade/products",
   datasheets: "beacon-trade/datasheets",
   projects: "beacon-trade/projects",
+  applications: "beacon-trade/applications",
   general: "beacon-trade/general",
 };
 
