@@ -26,6 +26,7 @@ export interface ProductDTO {
   specs?: { label: string; value: string }[];
   standards: string[];
   images: { url: string; alt?: string }[];
+  imageUrl?: string;
   datasheetUrl?: string;
   datasheetRequiresPhone: boolean;
   pricing: { mode: "quote_only" | "public"; amount?: number; unit?: string; gstPercent?: number };
@@ -69,6 +70,7 @@ export function toProductDTO(doc: any, catSlug?: string): ProductDTO {
     specs: (doc.specs || []).map((s: any) => ({ label: s.label, value: s.value })),
     standards: doc.standards || [],
     images: (doc.images || []).map((img: any) => ({ url: img.url, alt: img.alt })),
+    imageUrl: (doc.images && doc.images[0]?.url) || (doc as any).imageUrl || undefined,
     datasheetUrl: doc.datasheet?.url,
     datasheetRequiresPhone: doc.datasheetRequiresPhone ?? true,
     pricing: {
@@ -297,7 +299,10 @@ export async function getProductsPageData(req: Request, res: Response): Promise<
     });
 
     // Popular products
-    const popularDTOs = allProductDTOs.filter((p) => p.isPopular);
+    let popularDTOs = allProductDTOs.filter((p) => p.isPopular);
+    if (popularDTOs.length === 0) {
+      popularDTOs = allProductDTOs.slice(0, 8);
+    }
 
     // Format sealant rules
     const ruleDTOs = rawRules
