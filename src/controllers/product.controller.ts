@@ -6,6 +6,7 @@ import { Brand } from "../models/Brand";
 import { SealantRule } from "../models/SealantRule";
 import { Application } from "../models/Application";
 import { slugify, escapeRegex } from "../models/_shared/common";
+import { deleteFromCloudinary } from "../libs/cloudinary";
 
 export interface ProductDTO {
   id: string;
@@ -568,6 +569,7 @@ export async function createProduct(req: Request, res: Response): Promise<void> 
 /**
  * PUT /api/products/:id
  * Update product (supports JSON and multipart/form-data with images and datasheet)
+ * Automatically removes replaced or removed images and datasheets from Cloudinary.
  */
 export async function updateProduct(req: Request, res: Response): Promise<void> {
   try {
@@ -577,11 +579,72 @@ export async function updateProduct(req: Request, res: Response): Promise<void> 
       return;
     }
 
+    const existing = await Product.findById(id);
+    if (!existing) {
+      res.status(404).json({ success: false, message: "Product not found." });
+      return;
+    }
+
     const updateData = { ...req.body };
     await processProductFiles(req, updateData);
 
     if (updateData.code) {
       updateData.code = updateData.code.trim().toUpperCase();
+    }
+
+    // Detect removed/replaced images and delete them from Cloudinary
+    if (Array.isArray(updateData.images)) {
+      const newUrlsOrKeys = new Set(
+        updateData.images
+          .map((img: any) => (typeof img === "string" ? img : img.url || img.key))
+          .filter(Boolean)
+      );
+
+      const removedImages = (existing.images || []).filter(
+        (oldImg) =>
+          oldImg &&
+          !newUrlsOrKeys.has(oldImg.url) &&
+          (!oldImg.key || !newUrlsOrKeys.has(oldImg.key))
+      );
+
+      for (const removed of removedImages) {
+        const target = removed.key || removed.url;
+        if (target) {
+          try {
+            await deleteFromCloudinary(target, "image");
+            console.log(`🗑️ Deleted replaced/removed image from Cloudinary: ${target}`);
+          } catch (err: any) {
+            console.warn(`Failed to delete removed image ${target} from Cloudinary:`, err.message);
+          }
+        }
+      }
+
+      // Sync primary imageUrl
+      if (updateData.images.length > 0) {
+        updateData.imageUrl = updateData.images[0].url;
+      } else {
+        updateData.imageUrl = null;
+      }
+    }
+
+    // Detect removed/replaced technical datasheet and delete from Cloudinary
+    if (updateData.datasheet !== undefined) {
+      const oldSheet = existing.datasheet;
+      const newSheet = updateData.datasheet;
+      if (
+        oldSheet &&
+        (!newSheet || (oldSheet.url !== newSheet.url && oldSheet.key !== newSheet.key))
+      ) {
+        const target = oldSheet.key || oldSheet.url;
+        if (target) {
+          try {
+            await deleteFromCloudinary(target, "raw");
+            console.log(`🗑️ Deleted replaced/removed datasheet from Cloudinary: ${target}`);
+          } catch (err: any) {
+            console.warn(`Failed to delete removed datasheet ${target} from Cloudinary:`, err.message);
+          }
+        }
+      }
     }
 
     const updated = await Product.findByIdAndUpdate(id, updateData, { new: true, runValidators: true })
@@ -605,7 +668,7 @@ export async function updateProduct(req: Request, res: Response): Promise<void> 
 
 /**
  * DELETE /api/products/:id
- * Delete product
+ * Delete product and purge all associated images and datasheets from Cloudinary
  */
 export async function deleteProduct(req: Request, res: Response): Promise<void> {
   try {
@@ -615,17 +678,46 @@ export async function deleteProduct(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const deleted = await Product.findByIdAndDelete(id);
-    if (!deleted) {
+    const existing = await Product.findById(id);
+    if (!existing) {
       res.status(404).json({ success: false, message: "Product not found." });
       return;
     }
 
-    res.status(200).json({ success: true, message: "Product deleted successfully." });
+    // Delete all product images from Cloudinary
+    if (Array.isArray(existing.images) && existing.images.length > 0) {
+      for (const img of existing.images) {
+        const target = img.key || img.url;
+        if (target) {
+          try {
+            await deleteFromCloudinary(target, "image");
+            console.log(`🗑️ Deleted product image from Cloudinary on delete: ${target}`);
+          } catch (err: any) {
+            console.warn(`Failed to delete image ${target} from Cloudinary on delete:`, err.message);
+          }
+        }
+      }
+    }
+
+    // Delete technical datasheet from Cloudinary if present
+    if (existing.datasheet?.url || existing.datasheet?.key) {
+      const target = existing.datasheet.key || existing.datasheet.url;
+      try {
+        await deleteFromCloudinary(target, "raw");
+        console.log(`🗑️ Deleted product datasheet from Cloudinary on delete: ${target}`);
+      } catch (err: any) {
+        console.warn(`Failed to delete datasheet ${target} from Cloudinary on delete:`, err.message);
+      }
+    }
+
+    await Product.findByIdAndDelete(id);
+
+    res.status(200).json({ success: true, message: "Product and associated Cloudinary assets deleted successfully." });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || "Failed to delete product" });
   }
 }
+
 
 /**
  * PATCH /api/products/:id/stock

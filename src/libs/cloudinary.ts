@@ -192,12 +192,39 @@ export async function uploadBufferToCloudinary(
 }
 
 /**
- * Deletes an asset from Cloudinary by its public ID and resource type.
+ * Extracts a Cloudinary public ID from either a stored key or a full Cloudinary URL.
+ */
+export function extractCloudinaryPublicId(urlOrKey: string): string | null {
+  if (!urlOrKey) return null;
+  if (!urlOrKey.includes("cloudinary.com")) {
+    return urlOrKey.replace(/\.[a-zA-Z0-9]+$/, "");
+  }
+  const uploadIdx = urlOrKey.indexOf("/upload/");
+  if (uploadIdx === -1) return null;
+  const afterUpload = urlOrKey.substring(uploadIdx + "/upload/".length).split("?")[0];
+  const parts = afterUpload.split("/");
+  const beaconIndex = parts.indexOf("beacon-trade");
+  if (beaconIndex !== -1) {
+    return parts.slice(beaconIndex).join("/").replace(/\.[a-zA-Z0-9]+$/, "");
+  }
+  let startIndex = 0;
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].match(/^v\d+$/)) {
+      startIndex = i + 1;
+      break;
+    }
+  }
+  return parts.slice(startIndex).join("/").replace(/\.[a-zA-Z0-9]+$/, "");
+}
+
+/**
+ * Deletes an asset from Cloudinary by its public ID or full URL and resource type.
  */
 export async function deleteFromCloudinary(
-  publicId: string,
+  publicIdOrUrl: string,
   resourceType: "image" | "raw" | "video" = "image"
 ): Promise<{ result: string }> {
+  const publicId = extractCloudinaryPublicId(publicIdOrUrl) || publicIdOrUrl;
   return new Promise((resolve, reject) => {
     cloudinary.uploader.destroy(publicId, { resource_type: resourceType }, (error, result) => {
       if (error) return reject(error);
@@ -205,3 +232,4 @@ export async function deleteFromCloudinary(
     });
   });
 }
+
