@@ -58,6 +58,20 @@ app.use(
 app.use(express.json({ limit: "15mb" }));
 app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 
+// Auto-reconnect middleware: If Mongoose connection was dropped (readyState 0), attempt reconnect
+app.use(async (_req: Request, _res: Response, next: NextFunction) => {
+  if (mongoose.connection.readyState === 0 && MONGODB_URI) {
+    try {
+      console.log("🔄 Database connection dropped. Attempting automatic reconnection to Atlas...");
+      await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+      console.log("✅ Database reconnected successfully!");
+    } catch (err: any) {
+      console.warn("⚠️ Atlas reconnection attempt failed:", err.message);
+    }
+  }
+  next();
+});
+
 // Request Logger (Development)
 if (NODE_ENV === "development") {
   app.use((req: Request, _res: Response, next: NextFunction) => {
@@ -144,54 +158,78 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 
 // MongoDB Connection & Server Launch
 async function startServer() {
-  try {
-    if (!MONGODB_URI) {
-      throw new Error("MONGODB_URI is not defined in the environment variables.");
-    }
-
-    if (NODE_ENV === "production") {
-      if (!process.env.JWT_SECRET || process.env.JWT_SECRET === "wheretradebeacons") {
-        console.warn("⚠️  SECURITY WARNING: Using default or weak JWT_SECRET in production. Set a strong random secret in .env!");
-      }
-      if (!process.env.ADMIN_PASS || process.env.ADMIN_PASS === "admin") {
-        console.warn("⚠️  SECURITY WARNING: Using default ADMIN_PASS ('admin') in production. Change ADMIN_PASS immediately!");
-      }
-    }
-
-    console.log("⏳ Connecting to MongoDB Atlas...");
-    const conn = await mongoose.connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 10000,
-    });
-
-    console.log(`✅ MongoDB Connected: ${conn.connection.host} (DB: ${conn.connection.name})`);
-
-    const server = app.listen(PORT, () => {
-      console.log(`🚀 Beacon Trade server running on http://localhost:${PORT} in ${NODE_ENV} mode`);
-    });
-
-    // Graceful Shutdown Handlers
-    const shutdown = async (signal: string) => {
-      console.log(`\n🛑 Received ${signal}. Gracefully shutting down...`);
-      server.close(async () => {
-        console.log("🔒 HTTP server closed.");
-        try {
-          await mongoose.connection.close(false);
-          console.log("🔒 MongoDB connection closed.");
-        } catch (e) {
-          console.error("Error closing MongoDB connection:", e);
-        }
-        process.exit(0);
-      });
-    };
-
-    process.on("SIGINT", () => shutdown("SIGINT"));
-    process.on("SIGTERM", () => shutdown("SIGTERM"));
-  } catch (error) {
-    console.error("❌ Failed to start server:", error);
+  if (!MONGODB_URI) {
+    console.error("❌ MONGODB_URI is not defined in the environment variables.");
     process.exit(1);
   }
+
+  if (NODE_ENV === "production") {
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET === "wheretradebeacons") {
+      console.warn("⚠️  SECURITY WARNING: Using default or weak JWT_SECRET in production. Set a strong random secret in .env!");
+    }
+    if (!process.env.ADMIN_PASS || process.env.ADMIN_PASS === "admin") {
+      console.warn("⚠️  SECURITY WARNING: Using default ADMIN_PASS ('admin') in production. Change ADMIN_PASS immediately!");
+    }
+  }
+
+  // 1. Start HTTP Server immediately so API & health checks respond
+  const server = app.listen(PORT, () => {
+    console.log(`🚀 Beacon Trade server running on http://localhost:${PORT} in ${NODE_ENV} mode`);
+  });
+
+  // Graceful Shutdown Handlers
+  const shutdown = async (signal: string) => {
+    console.log(`\n🛑 Received ${signal}. Gracefully shutting down...`);
+    server.close(async () => {
+      console.log("🔒 HTTP server closed.");
+      try {
+        await mongoose.connection.close(false);
+        console.log("🔒 MongoDB connection closed.");
+      } catch (e) {
+        console.error("Error closing MongoDB connection:", e);
+      }
+      process.exit(0);
+    });
+  };
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+  // 2. Connect to MongoDB Atlas with background retry
+  async function connectWithRetry() {
+    try {
+      console.log("⏳ Connecting to MongoDB Atlas...");
+      const conn = await mongoose.connect(MONGODB_URI, {
+        serverSelectionTimeoutMS: 5000,
+      });
+      console.log(`✅ MongoDB Connected: ${conn.connection.host} (DB: ${conn.connection.name})`);
+    } catch (err: any) {
+      console.error(
+        "⚠️ Initial MongoDB Atlas connection failed. Server will keep running and retry in background.\n" +
+        "   Reason: " + err.message
+      );
+
+      const retryTimer = setInterval(async () => {
+        if (mongoose.connection.readyState === 1) {
+          clearInterval(retryTimer);
+          return;
+        }
+        try {
+          console.log("🔄 Background retry connecting to MongoDB Atlas...");
+          await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+          console.log("✅ MongoDB Connected successfully on background retry!");
+          clearInterval(retryTimer);
+        } catch (retryErr: any) {
+          console.warn("⚠️ Background retry connection failed:", retryErr.message);
+        }
+      }, 5000);
+    }
+  }
+
+  await connectWithRetry();
 }
 
 startServer();
 
 export default app;
+

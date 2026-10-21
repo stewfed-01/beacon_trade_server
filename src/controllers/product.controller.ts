@@ -30,7 +30,7 @@ export interface ProductDTO {
   imageUrl?: string;
   datasheetUrl?: string;
   datasheetRequiresPhone: boolean;
-  pricing: { mode: "quote_only" | "public"; amount?: number; unit?: string; gstPercent?: number };
+  pricing: { mode: "quote_only" | "public"; amount?: number; unit?: string; gstPercent?: number; mrp?: number };
   quoteUnit: string;
   stock: { status: "in_stock" | "low_stock" | "out_of_stock" | "on_request"; note?: string };
   isFeatured: boolean;
@@ -79,6 +79,7 @@ export function toProductDTO(doc: any, catSlug?: string): ProductDTO {
       amount: doc.pricing?.amount,
       unit: doc.pricing?.unit,
       gstPercent: doc.pricing?.gstPercent ?? 18,
+      mrp: doc.pricing?.mrp,
     },
     quoteUnit: doc.quoteUnit || "pcs",
     stock: {

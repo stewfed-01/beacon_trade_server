@@ -1,9 +1,10 @@
 import { Request, Response } from "express";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { Application } from "../models/Application";
 import { SealantRule } from "../models/SealantRule";
 import { Project } from "../models/Project";
 import { Category } from "../models/Category";
+import { Product } from "../models/Product";
 import { slugify, escapeRegex } from "../models/_shared/common";
 import { uploadBufferToCloudinary, deleteFromCloudinary } from "../libs/cloudinary";
 import { toProductDTO } from "./product.controller";
@@ -257,6 +258,16 @@ export async function getSolutionsPageData(req: Request, res: Response): Promise
  */
 export async function getApplications(req: Request, res: Response): Promise<void> {
   try {
+    // If database connection was interrupted, attempt automatic reconnection
+    if (mongoose.connection.readyState === 0 && process.env.MONGODB_URI) {
+      try {
+        console.log("🔄 Database disconnected in getApplications. Attempting reconnection...");
+        await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+      } catch (connErr: any) {
+        console.warn("⚠️ Reconnection failed in getApplications:", connErr.message);
+      }
+    }
+
     const { all, search, sort } = req.query;
 
     const filter: Record<string, any> = {};
@@ -290,7 +301,20 @@ export async function getApplications(req: Request, res: Response): Promise<void
 
     res.status(200).json({ success: true, count: data.length, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || "Failed to fetch applications" });
+    console.error("❌ getApplications error:", error);
+    const isConnErr =
+      error.message?.includes("SSL") ||
+      error.message?.includes("whitelist") ||
+      error.message?.includes("connect") ||
+      error.name === "MongooseServerSelectionError";
+
+    res.status(500).json({
+      success: false,
+      message: isConnErr
+        ? "MongoDB Atlas connection issue: Please verify that your current public IP is whitelisted in MongoDB Atlas Network Access."
+        : error.message || "Failed to fetch applications",
+      data: [],
+    });
   }
 }
 
@@ -322,6 +346,122 @@ export async function getApplicationBySlugOrId(req: Request, res: Response): Pro
 }
 
 /**
+ * Resolves each BOM item's product or category:
+ * 1. If a valid ObjectId is provided (via productId or product), converts to Types.ObjectId.
+ * 2. If a valid ObjectId is provided (via categoryId or category), converts to Types.ObjectId.
+ * 3. If neither ObjectId is provided, intelligently searches the Product collection by code, exact name, or partial name.
+ * 4. If no product matches, searches Category collection by name or slug.
+ * 5. If still neither, throws a clear descriptive error so the user knows which item requires selection.
+ */
+async function sanitizeAndResolveItems(rawItems: any[]): Promise<any[]> {
+  const result: any[] = [];
+
+  for (const rawItem of rawItems) {
+    if (!rawItem) continue;
+
+    let productId: Types.ObjectId | undefined;
+    let categoryId: Types.ObjectId | undefined;
+
+    // Direct product ObjectId
+    const rawProdVal = rawItem.productId || rawItem.product;
+    if (rawProdVal) {
+      const prodStr = typeof rawProdVal === "object" ? (rawProdVal._id || rawProdVal.id) : rawProdVal;
+      if (prodStr && Types.ObjectId.isValid(String(prodStr))) {
+        productId = new Types.ObjectId(String(prodStr));
+      }
+    }
+
+    // Direct category ObjectId
+    const rawCatVal = rawItem.categoryId || rawItem.category;
+    if (rawCatVal) {
+      const catStr = typeof rawCatVal === "object" ? (rawCatVal._id || rawCatVal.id) : rawCatVal;
+      if (catStr && Types.ObjectId.isValid(String(catStr))) {
+        categoryId = new Types.ObjectId(String(catStr));
+      }
+    }
+
+    // Intelligent auto-resolution from text if no ObjectId was assigned
+    const searchCandidate = (
+      rawItem.productName ||
+      rawItem.label ||
+      (typeof rawProdVal === "string" && !Types.ObjectId.isValid(rawProdVal) ? rawProdVal : "")
+    ).toString().trim();
+
+    if (!productId && !categoryId && searchCandidate) {
+      // 1. Exact match on Product code (e.g., "995", "4991")
+      let matchedProd = await Product.findOne({
+        code: { $regex: new RegExp(`^${escapeRegex(searchCandidate)}$`, "i") },
+      }).select("_id name code");
+
+      // 2. Exact match on Product name
+      if (!matchedProd) {
+        matchedProd = await Product.findOne({
+          name: { $regex: new RegExp(`^${escapeRegex(searchCandidate)}$`, "i") },
+        }).select("_id name code");
+      }
+
+      // 3. Partial / word boundary regex match on name or code
+      if (!matchedProd && searchCandidate.length >= 3) {
+        matchedProd = await Product.findOne({
+          $or: [
+            { name: { $regex: escapeRegex(searchCandidate), $options: "i" } },
+            { code: { $regex: escapeRegex(searchCandidate), $options: "i" } },
+          ],
+        }).select("_id name code");
+      }
+
+      if (matchedProd) {
+        productId = matchedProd._id;
+      } else {
+        // 4. Try matching Category by name or slug
+        const matchedCat = await Category.findOne({
+          $or: [
+            { name: { $regex: new RegExp(`^${escapeRegex(searchCandidate)}$`, "i") } },
+            { slug: { $regex: new RegExp(`^${escapeRegex(searchCandidate)}$`, "i") } },
+            { name: { $regex: escapeRegex(searchCandidate), $options: "i" } },
+          ],
+        }).select("_id name");
+
+        if (matchedCat) {
+          categoryId = matchedCat._id;
+        }
+      }
+    }
+
+    // Validation: ItemSchema requires either product or category
+    if (!productId && !categoryId) {
+      throw new Error(
+        `Material item "${rawItem.label || searchCandidate || 'Item'}" must have a valid linked Product or Category. Please select a product from the catalog or specify a valid category.`
+      );
+    }
+
+    let finalLabel = rawItem.label ? String(rawItem.label).trim() : "";
+    if (!finalLabel && productId) {
+      const prodDoc = await Product.findById(productId).select("name");
+      if (prodDoc?.name) finalLabel = prodDoc.name;
+    }
+    if (!finalLabel && categoryId) {
+      const catDoc = await Category.findById(categoryId).select("name");
+      if (catDoc?.name) finalLabel = catDoc.name;
+    }
+    if (!finalLabel) finalLabel = searchCandidate || "Material Item";
+
+    result.push({
+      _id: rawItem.id && Types.ObjectId.isValid(rawItem.id) ? new Types.ObjectId(rawItem.id) : undefined,
+      label: finalLabel,
+      product: productId,
+      category: categoryId,
+      quantity: Math.max(1, Number(rawItem.quantity) || 1),
+      unit: rawItem.unit || "pcs",
+      optional: !!rawItem.optional,
+      note: rawItem.note ? String(rawItem.note).trim() : "",
+    });
+  }
+
+  return result;
+}
+
+/**
  * POST /api/applications
  * Create a new application / solution set (admin)
  */
@@ -350,19 +490,9 @@ export async function createApplication(req: Request, res: Response): Promise<vo
       return;
     }
 
-    // Sanitize items if provided
-    let items = Array.isArray(data.items) ? data.items : [];
-    items = items
-      .filter((item: any) => item && (item.label || item.product || item.category))
-      .map((item: any) => ({
-        label: item.label ? item.label.trim() : "Material Item",
-        product: item.product && Types.ObjectId.isValid(item.product) ? new Types.ObjectId(item.product) : undefined,
-        category: item.category && Types.ObjectId.isValid(item.category) ? new Types.ObjectId(item.category) : undefined,
-        quantity: Number(item.quantity) || 1,
-        unit: item.unit || "pcs",
-        optional: !!item.optional,
-        note: item.note || "",
-      }));
+    // Sanitize and resolve items
+    const rawItems = Array.isArray(data.items) ? data.items : [];
+    const items = await sanitizeAndResolveItems(rawItems);
 
     const application = new Application({
       name,
@@ -455,28 +585,9 @@ export async function updateApplication(req: Request, res: Response): Promise<vo
       }
     }
 
-    // Sanitize items if provided
+    // Sanitize and resolve items if provided
     if (Array.isArray(updateData.items)) {
-      updateData.items = updateData.items
-        .filter((item: any) => item && (item.label || item.product || item.category))
-        .map((item: any) => ({
-          _id: item.id && Types.ObjectId.isValid(item.id) ? new Types.ObjectId(item.id) : undefined,
-          label: item.label ? item.label.trim() : "Material Item",
-          product: item.product
-            ? Types.ObjectId.isValid(item.product?.id || item.product)
-              ? new Types.ObjectId(item.product?.id || item.product)
-              : undefined
-            : undefined,
-          category: item.category
-            ? Types.ObjectId.isValid(item.category?.id || item.category)
-              ? new Types.ObjectId(item.category?.id || item.category)
-              : undefined
-            : undefined,
-          quantity: Number(item.quantity) || 1,
-          unit: item.unit || "pcs",
-          optional: !!item.optional,
-          note: item.note || "",
-        }));
+      updateData.items = await sanitizeAndResolveItems(updateData.items);
     }
 
     const updated = await Application.findByIdAndUpdate(id, updateData, { new: true, runValidators: true })

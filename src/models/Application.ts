@@ -36,7 +36,7 @@ const ItemSchema = new Schema<IApplicationItem>(
   {
     product: { type: Schema.Types.ObjectId, ref: "Product" },
     category: { type: Schema.Types.ObjectId, ref: "Category" },
-    label: { type: String, required: true, trim: true },
+    label: { type: String, trim: true, default: "Material Item" },
     quantity: { type: Number, default: 1, min: 1 },
     unit: { type: String, enum: UNITS as unknown as string[], default: "pcs" },
     optional: { type: Boolean, default: false },
